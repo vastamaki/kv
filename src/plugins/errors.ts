@@ -5,7 +5,9 @@ import { ApiError } from "../lib/errors";
 export const errorHandler = new Elysia({ name: "error-handler" }).onError(
   { as: "global" },
   ({ error, code, status }) => {
-    if (error instanceof ApiError) return status(error.status, { error: error.code, message: error.message });
+    // Elysia wraps what a body parser throws.
+    const thrown = code === "PARSE" ? error.cause : error;
+    if (thrown instanceof ApiError) return status(thrown.status, { error: thrown.code, message: thrown.message });
     switch (code) {
       case "VALIDATION": {
         if (error.type === "response") break;

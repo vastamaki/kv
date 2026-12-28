@@ -16,4 +16,19 @@ test("the OpenAPI spec covers every endpoint", async () => {
   const { content } = json.paths["/v1/kv/{key}"].put.requestBody;
   expect(Object.keys(content)).toEqual(["application/json"]);
   expect(content["application/json"].schema.properties.ttlSeconds).toMatchObject({ type: "number", multipleOf: 1 });
+  expect(json.paths["/v1/kv"].get.parameters.find((p: { name: string }) => p.name === "limit").schema).toEqual({
+    type: "number",
+    multipleOf: 1,
+    minimum: 1,
+    maximum: 1000,
+    default: 100,
+  });
+  for (const path of Object.values(json.paths as Record<string, Record<string, { responses: object }>>)) {
+    for (const { responses } of Object.values(path)) {
+      expect(responses).toMatchObject({
+        429: { content: { "text/plain": {} } },
+        503: { content: { "application/json": {} } },
+      });
+    }
+  }
 });

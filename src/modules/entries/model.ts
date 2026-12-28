@@ -3,6 +3,8 @@ import { integer, Time } from "../../lib/schemas";
 
 /** Of the JSON text of a value. */
 export const MAX_VALUE_BYTES = 256 * 1024;
+/** Leaves room for whitespace and escapes. */
+export const MAX_BODY_BYTES = 2 * MAX_VALUE_BYTES;
 const MAX_TTL_SECONDS = 10 * 365 * 24 * 60 * 60;
 
 const Key = t.String({
@@ -33,7 +35,7 @@ export const EntryModel = {
   list: t.Object({
     prefix: t.Optional(Key),
     cursor: t.Optional(t.String({ ...Key, description: "nextCursor of the previous page." })),
-    limit: t.Optional(t.Integer({ minimum: 1, maximum: 1000, default: 100 })),
+    limit: t.Optional(integer({ minimum: 1, maximum: 1000, default: 100 })),
   }),
   meta: t.Object(meta),
   entry: t.Object({ ...meta, value: t.Any({ description: "Any JSON value" }) }),

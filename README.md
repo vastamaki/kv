@@ -22,6 +22,10 @@ curl "https://kv.vastamaki.dev/v1/kv?prefix=user:" -H "Authorization: Bearer $KV
 The API key is shown once and stored only as a hash. If it's lost, so is access
 to the account.
 
+Replace the key with `POST /v1/account/rotate-key`. Send a random UUID as
+`Idempotency-Key`: if the response gets lost, repeating the request returns the
+same new key.
+
 ## Limits
 
 |             |                                                                   |
@@ -30,8 +34,11 @@ to the account.
 | Per value   | 256 KiB as JSON                                                   |
 | Key         | 1 to 256 of `A-Z a-z 0-9 _ . : @ ~ -`                             |
 | Accounts    | 500 (`MAX_ACCOUNTS`)                                              |
+| Numbers     | 64-bit floats, so send larger or more precise ones as strings     |
 
 Request rate limits are the reverse proxy's job; the app has none.
+The app only refuses large request bodies (503 `busy`) while it already holds
+32 MiB of them.
 
 ## Development
 

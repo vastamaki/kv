@@ -8,5 +8,5 @@ export const secured = { security: [{ apiKey: [] }] };
 export const authenticated = new Elysia({ name: "authenticated" }).derive({ as: "scoped" }, ({ headers }) => {
   const token = headers.authorization?.match(/^Bearer +(\S+)$/i)?.[1];
   if (!token) throw new ApiError(401, "unauthorized", "Send your API key as Authorization: Bearer <key>.");
-  return { keyHash: hashApiKey(token) };
+  return { apiKey: token, keyHash: hashApiKey(token) };
 });
