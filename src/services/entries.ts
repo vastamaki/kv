@@ -1,29 +1,13 @@
-import { and, asc, count, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { query } from "./db";
-import { accounts, entries, MAX_BYTES_CHECK, MAX_KEYS_CHECK } from "./db/schema";
-import { env } from "./env";
-import { ApiError, postgresError } from "./errors";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { query } from "../db";
+import { entries, MAX_BYTES_CHECK, MAX_KEYS_CHECK } from "../db/schema";
+import { ApiError, postgresError } from "../lib/errors";
+import { accountOf, assertAccount, unauthorized } from "./accounts";
 
-const newApiKey = () =>
-  `kv_${crypto.getRandomValues(new Uint8Array(32)).toBase64({ alphabet: "base64url", omitPadding: true })}`;
-
-/** The keys are 256 random bits, so a plain hash is enough. */
-export const hashApiKey = (apiKey: string) => new Bun.CryptoHasher("sha256").update(apiKey).digest("hex");
-
-const unauthorized = () => new ApiError(401, "unauthorized", "Unknown API key.");
 const notFound = () => new ApiError(404, "not_found", "No such key.");
 
-// Each operation looks the account up inside its own query, so the common path
-// is one round trip: the database may be on the other node.
-const accountOf = (keyHash: string) => sql`(select id from accounts where key_hash = ${keyHash})`;
 const ownedBy = (keyHash: string) => eq(entries.accountId, accountOf(keyHash));
 const alive = or(isNull(entries.expiresAt), gt(entries.expiresAt, sql`now()`));
-
-/** An empty result means either "nothing there" or "unknown API key". */
-async function assertAccount(keyHash: string) {
-  const [row] = await query((db) => db.select({ id: accounts.id }).from(accounts).where(eq(accounts.keyHash, keyHash)));
-  if (!row) throw unauthorized();
-}
 
 const meta = { key: entries.key, bytes: entries.bytes, updatedAt: entries.updatedAt, expiresAt: entries.expiresAt };
 
@@ -32,55 +16,6 @@ const iso = <T extends { updatedAt: Date; expiresAt: Date | null }>(row: T) => (
   updatedAt: row.updatedAt.toISOString(),
   expiresAt: row.expiresAt?.toISOString() ?? null,
 });
-
-export async function register() {
-  const [total] = await query((db) => db.select({ n: count() }).from(accounts));
-  if ((total?.n ?? 0) >= env.MAX_ACCOUNTS) {
-    throw new ApiError(503, "registration_full", "No more accounts can be registered right now.");
-  }
-  const apiKey = newApiKey();
-  const [row] = await query((db) =>
-    db
-      .insert(accounts)
-      .values({ keyHash: hashApiKey(apiKey) })
-      .returning({ accountId: accounts.id }),
-  );
-  if (!row) throw new Error("insert returned no account");
-  return { accountId: row.accountId, apiKey };
-}
-
-export async function getAccount(keyHash: string) {
-  const [row] = await query((db) => db.select().from(accounts).where(eq(accounts.keyHash, keyHash)));
-  if (!row) throw unauthorized();
-  return {
-    accountId: row.id,
-    createdAt: row.createdAt.toISOString(),
-    usedBytes: row.usedBytes,
-    maxBytes: row.maxBytes,
-    usedKeys: row.usedKeys,
-    maxKeys: row.maxKeys,
-  };
-}
-
-export async function rotateApiKey(keyHash: string) {
-  const apiKey = newApiKey();
-  const [row] = await query((db) =>
-    db
-      .update(accounts)
-      .set({ keyHash: hashApiKey(apiKey) })
-      .where(eq(accounts.keyHash, keyHash))
-      .returning({ accountId: accounts.id }),
-  );
-  if (!row) throw unauthorized();
-  return { accountId: row.accountId, apiKey };
-}
-
-export async function deleteAccount(keyHash: string) {
-  const deleted = await query((db) =>
-    db.delete(accounts).where(eq(accounts.keyHash, keyHash)).returning({ id: accounts.id }),
-  );
-  if (!deleted.length) throw unauthorized();
-}
 
 export async function getEntry(keyHash: string, key: string) {
   const [row] = await query((db) =>

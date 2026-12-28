@@ -16,3 +16,14 @@ export function postgresError(error: unknown): { code: string; constraint?: stri
     if (typeof errno === "string") return { code: errno, constraint };
   }
 }
+
+/** Whether the database is unreachable, shutting down, starting, or no longer the primary. */
+export function isUnavailable(error: unknown) {
+  const code = postgresError(error)?.code;
+  if (code) return code.startsWith("57P") || code === "25006";
+  for (let e = error; e instanceof Error; e = e.cause) {
+    // Bun's own errors: closed, refused or timed out connections
+    if (String((e as Error & { code?: unknown }).code).startsWith("ERR_POSTGRES_CONNECTION")) return true;
+  }
+  return false;
+}

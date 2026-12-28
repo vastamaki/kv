@@ -1,7 +1,7 @@
 import { app } from "./app";
 import { closeDb, runMigrations } from "./db";
 import { env } from "./env";
-import { sweepExpired } from "./store";
+import { sweepExpired } from "./services/entries";
 
 await runMigrations(process.env.MIGRATIONS_DIR ?? `${import.meta.dir}/../drizzle`);
 app.listen(env.PORT);

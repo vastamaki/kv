@@ -1,40 +1,10 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import { app } from "../src/app";
 import { query } from "../src/db";
 import { accounts, entries } from "../src/db/schema";
-import { hashApiKey, sweepExpired } from "../src/store";
-
-async function call(method: string, path: string, apiKey?: string, body?: unknown) {
-  const response = await app.handle(
-    new Request(`http://kv.test${path}`, {
-      method,
-      headers: {
-        ...(apiKey && { authorization: `Bearer ${apiKey}` }),
-        ...(body !== undefined && { "content-type": "application/json" }),
-      },
-      body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
-    }),
-  );
-  const text = await response.text();
-  // biome-ignore lint/suspicious/noExplicitAny: tests read whatever comes back
-  let json: any;
-  try {
-    json = JSON.parse(text);
-  } catch {}
-  return { status: response.status, json, text };
-}
-
-async function register(): Promise<string> {
-  const { status, json } = await call("POST", "/v1/register");
-  expect(status).toBe(200);
-  return json.apiKey;
-}
-
-const usage = async (apiKey: string) => {
-  const { json } = await call("GET", "/v1/account", apiKey);
-  return [json.usedKeys, json.usedBytes];
-};
+import { hashApiKey } from "../src/lib/api-key";
+import { sweepExpired } from "../src/services/entries";
+import { call, register, usage } from "./helpers";
 
 const setLimits = (apiKey: string, limits: { maxBytes?: number; maxKeys?: number }) =>
   query((db) =>
@@ -87,47 +57,6 @@ test("accounts can't see each other's keys", async () => {
   await call("PUT", "/v1/kv/shared", b, { value: "b" });
   expect((await call("GET", "/v1/kv/shared", a)).json.value).toBe("a");
   expect((await call("GET", "/v1/kv", b)).json.keys).toHaveLength(1);
-});
-
-test("every endpoint refuses a missing or unknown API key", async () => {
-  const requests: [string, string, unknown?][] = [
-    ["GET", "/v1/account"],
-    ["DELETE", "/v1/account"],
-    ["POST", "/v1/account/rotate-key"],
-    ["GET", "/v1/kv"],
-    ["GET", "/v1/kv/k"],
-    ["PUT", "/v1/kv/k", { value: 1 }],
-    ["DELETE", "/v1/kv/k"],
-  ];
-  for (const [method, path, body] of requests) {
-    for (const apiKey of [undefined, "kv_nope"]) {
-      const { status, json } = await call(method, path, apiKey, body);
-      expect([method, path, status, json.error]).toEqual([method, path, 401, "unauthorized"]);
-    }
-  }
-});
-
-test("the API key is stored only as a hash", async () => {
-  const apiKey = await register();
-  const rows = await query((db) => db.select().from(accounts));
-  expect(JSON.stringify(rows)).not.toContain(apiKey);
-});
-
-test("rotating replaces the key and keeps the data", async () => {
-  const old = await register();
-  await call("PUT", "/v1/kv/k", old, { value: 1 });
-  const { apiKey } = (await call("POST", "/v1/account/rotate-key", old)).json;
-  expect((await call("GET", "/v1/kv/k", old)).status).toBe(401);
-  expect((await call("GET", "/v1/kv/k", apiKey)).json.value).toBe(1);
-});
-
-test("deleting an account deletes its entries", async () => {
-  const apiKey = await register();
-  const { accountId } = (await call("GET", "/v1/account", apiKey)).json;
-  await call("PUT", "/v1/kv/k", apiKey, { value: 1 });
-  expect((await call("DELETE", "/v1/account", apiKey)).status).toBe(204);
-  expect((await call("GET", "/v1/account", apiKey)).status).toBe(401);
-  expect(await query((db) => db.select().from(entries).where(eq(entries.accountId, accountId)))).toEqual([]);
 });
 
 test("invalid requests get a 400", async () => {
@@ -217,27 +146,4 @@ test("setting a key without a ttl clears the old expiry", async () => {
   await expireNow("again");
   expect((await call("PUT", "/v1/kv/again", apiKey, { value: 2 })).json.expiresAt).toBeNull();
   expect((await call("GET", "/v1/kv/again", apiKey)).json.value).toBe(2);
-});
-
-test("the OpenAPI spec covers every endpoint", async () => {
-  const { json } = await call("GET", "/openapi/json");
-  expect(json.openapi).toStartWith("3.");
-  const operations = Object.values(json.paths as Record<string, Record<string, { operationId: string }>>)
-    .flatMap((path) => Object.values(path))
-    .map((operation) => operation.operationId);
-  expect(operations.sort()).toEqual(
-    ["deleteAccount", "deleteKey", "getAccount", "getValue", "listKeys", "putValue", "register", "rotateApiKey"].sort(),
-  );
-  expect(json.paths["/v1/kv/{key}"].get.security).toEqual([{ apiKey: [] }]);
-  expect(json.paths["/v1/register"].post.security).toEqual([]);
-  expect(json.paths["/v1/kv/{key}"].delete.responses["204"]).toEqual({ description: "Deleted" });
-  const { content } = json.paths["/v1/kv/{key}"].put.requestBody;
-  expect(Object.keys(content)).toEqual(["application/json"]);
-  expect(content["application/json"].schema.properties.ttlSeconds).toMatchObject({ type: "number", multipleOf: 1 });
-});
-
-test("registration stops at the account cap", async () => {
-  let last = await call("POST", "/v1/register");
-  for (let i = 0; i < 50 && last.status === 200; i++) last = await call("POST", "/v1/register");
-  expect([last.status, last.json.error]).toEqual([503, "registration_full"]);
 });

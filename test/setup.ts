@@ -11,7 +11,6 @@ await admin.close();
 
 process.env.DATABASE_URL = url.href;
 process.env.QUERY_TIMEOUT_MS = "1000";
-process.env.MAX_ACCOUNTS = "50";
 
 const { runMigrations } = await import("../src/db");
 // at the same time, like two replicas starting together

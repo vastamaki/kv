@@ -88,6 +88,10 @@ test("the bundle validates, and recovers when open database connections go silen
     proxy.silenceOpenConnections();
     expect((await get()).status).toBe(503);
     expect((await get()).status).toBe(200);
+
+    proxy.stop(); // connections closed, new ones refused
+    expect((await get()).status).toBe(503);
+    expect((await fetch(`${url}/healthz`)).status).toBe(200);
   } finally {
     server.kill("SIGKILL");
     proxy.stop();
