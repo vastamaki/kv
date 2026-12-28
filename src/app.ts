@@ -1,5 +1,4 @@
 import { openapi } from "@elysiajs/openapi";
-import { Type } from "@sinclair/typebox";
 import { Elysia, t } from "elysia";
 import { ApiError } from "./errors";
 import * as store from "./store";
@@ -14,13 +13,15 @@ const Key = t.String({
   description: "1 to 256 characters: letters, digits and _ . : @ ~ -, starting with a letter, digit or _.",
   examples: ["user:42:settings"],
 });
-// Type.Integer rather than t.Integer, which the spec shows as "string or integer".
+/** Not t.Integer, which also takes strings and shows up in the spec as "string or integer". */
+const integer = (options: { minimum?: number; maximum?: number; description?: string } = {}) =>
+  t.Number({ ...options, multipleOf: 1 });
 const Time = t.String({ format: "date-time" });
 const Meta = {
   key: t.String(),
-  bytes: Type.Integer({ description: "What the entry counts towards the storage limit: key plus value as JSON." }),
+  bytes: integer({ description: "What the entry counts towards the storage limit: key plus value as JSON." }),
   updatedAt: Time,
-  expiresAt: Type.Union([Time, Type.Null()]),
+  expiresAt: t.Union([Time, t.Null()]),
 };
 const ApiKeyResult = t.Object({
   accountId: t.String({ format: "uuid" }),
@@ -65,10 +66,10 @@ const account = new Elysia({ prefix: "/v1/account", tags: ["Account"], detail: s
       200: t.Object({
         accountId: t.String({ format: "uuid" }),
         createdAt: Time,
-        usedBytes: Type.Integer(),
-        maxBytes: Type.Integer(),
-        usedKeys: Type.Integer(),
-        maxKeys: Type.Integer(),
+        usedBytes: integer(),
+        maxBytes: integer(),
+        usedKeys: integer(),
+        maxKeys: integer(),
       }),
       ...errors(401),
     },
@@ -106,7 +107,7 @@ const kv = new Elysia({ prefix: "/v1/kv", tags: ["Key-value"], detail: secured }
       limit: t.Optional(t.Integer({ minimum: 1, maximum: 1000, default: 100 })),
     }),
     response: {
-      200: t.Object({ keys: t.Array(t.Object(Meta)), nextCursor: Type.Union([t.String(), Type.Null()]) }),
+      200: t.Object({ keys: t.Array(t.Object(Meta)), nextCursor: t.Union([t.String(), t.Null()]) }),
       ...errors(400, 401),
     },
   })
@@ -139,7 +140,7 @@ const kv = new Elysia({ prefix: "/v1/kv", tags: ["Key-value"], detail: secured }
       body: t.Object({
         value: t.Any({ description: "Any JSON value", examples: [{ theme: "dark" }] }),
         ttlSeconds: t.Optional(
-          Type.Integer({
+          integer({
             minimum: 1,
             maximum: MAX_TTL_SECONDS,
             description: "The key disappears after this long. Leave out to keep it until deleted.",

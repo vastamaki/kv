@@ -233,7 +233,7 @@ test("the OpenAPI spec covers every endpoint", async () => {
   expect(json.paths["/v1/kv/{key}"].delete.responses["204"]).toEqual({ description: "Deleted" });
   const { content } = json.paths["/v1/kv/{key}"].put.requestBody;
   expect(Object.keys(content)).toEqual(["application/json"]);
-  expect(content["application/json"].schema.properties.ttlSeconds.type).toBe("integer");
+  expect(content["application/json"].schema.properties.ttlSeconds).toMatchObject({ type: "number", multipleOf: 1 });
 });
 
 test("registration stops at the account cap", async () => {
