@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { deletedResponses, errors } from "../../lib/schemas";
 import { authenticated, secured } from "../../plugins/auth";
+import { parseEntry } from "./body";
 import { EntryModel } from "./model";
 import * as service from "./service";
 
@@ -17,7 +18,7 @@ export const entries = new Elysia({ prefix: "/v1/kv", tags: ["Key-value"], detai
     response: { 200: EntryModel.entry, ...errors(400, 401, 404) },
   })
   .put("/:key", ({ keyHash, params, body }) => service.putEntry(keyHash, params.key, body), {
-    parse: "json",
+    parse: [parseEntry, "json"],
     detail: {
       summary: "Set a value",
       description: "Creates the key or replaces its value and expiry.",

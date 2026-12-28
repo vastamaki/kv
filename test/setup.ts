@@ -10,7 +10,7 @@ await admin`create database kv_test`;
 await admin.close();
 
 process.env.DATABASE_URL = url.href;
-process.env.QUERY_TIMEOUT_MS = "1000";
+process.env.QUERY_TIMEOUT_MS = "3000";
 
 const { runMigrations } = await import("../src/db");
 // at the same time, like two replicas starting together

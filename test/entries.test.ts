@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { query } from "../src/db";
 import { accounts, entries } from "../src/db/schema";
 import { hashApiKey } from "../src/lib/api-key";
-import { sweepExpired } from "../src/modules/entries/service";
+import { sweepAll, sweepExpired } from "../src/modules/entries/service";
 import { call, register, usage } from "./helpers";
 
 const setLimits = (apiKey: string, limits: { maxBytes?: number; maxKeys?: number }) =>
@@ -64,6 +64,12 @@ test("invalid requests get a 400", async () => {
   const requests: [string, string, unknown?][] = [
     ["PUT", "/v1/kv/k", {}],
     ["PUT", "/v1/kv/k", "{nope"],
+    ["PUT", "/v1/kv/k", "null"],
+    ["PUT", "/v1/kv/k", "[1]"],
+    ["PUT", "/v1/kv/k", '{"value":[1e999]}'],
+    ["PUT", "/v1/kv/k", `{"value":-${"9".repeat(300)}e9}`],
+    ["PUT", "/v1/kv/k", `{"value":${"[".repeat(100_000)}${"]".repeat(100_000)}}`],
+    ["PUT", "/v1/kv/k", { value: 1, ttlSeconds: "60" }],
     ["PUT", "/v1/kv/k", { value: 1, ttlSeconds: 0 }],
     ["PUT", "/v1/kv/k", { value: 1, ttlSeconds: 1.5 }],
     ["PUT", "/v1/kv/a%2Fb", { value: 1 }],
@@ -75,7 +81,8 @@ test("invalid requests get a 400", async () => {
   ];
   for (const [method, path, body] of requests) {
     const { status, json } = await call(method, path, apiKey, body);
-    expect([path.slice(0, 40), body, status, json.error]).toEqual([path.slice(0, 40), body, 400, "invalid_request"]);
+    const request = `${path} ${JSON.stringify(body)}`.slice(0, 60);
+    expect([request, status, json.error]).toEqual([request, 400, "invalid_request"]);
   }
 });
 
@@ -147,3 +154,34 @@ test("setting a key without a ttl clears the old expiry", async () => {
   expect((await call("PUT", "/v1/kv/again", apiKey, { value: 2 })).json.expiresAt).toBeNull();
   expect((await call("GET", "/v1/kv/again", apiKey)).json.value).toBe(2);
 });
+
+test("a sweep doesn't stop after one batch", async () => {
+  const apiKey = await register();
+  for (let i = 0; i < 7; i++) await call("PUT", `/v1/kv/batch${i}`, apiKey, { value: 1, ttlSeconds: 60 });
+  for (let i = 0; i < 7; i++) await expireNow(`batch${i}`);
+  expect(await sweepAll(3)).toBe(7);
+  expect(await usage(apiKey)).toEqual([0, 0]);
+});
+
+test("expired keys make room for new ones without waiting for the sweep", async () => {
+  const apiKey = await register();
+  await setLimits(apiKey, { maxKeys: 2 });
+  await call("PUT", "/v1/kv/full1", apiKey, { value: 1, ttlSeconds: 60 });
+  await call("PUT", "/v1/kv/full2", apiKey, { value: 1 });
+  expect((await call("PUT", "/v1/kv/full3", apiKey, { value: 1 })).status).toBe(507);
+  await expireNow("full1");
+  expect((await call("PUT", "/v1/kv/full3", apiKey, { value: 1 })).status).toBe(200);
+  expect(await usage(apiKey)).toEqual([2, 12]);
+});
+
+test("large bodies are refused while too many are held, and accepted again after", async () => {
+  const apiKey = await register();
+  const value = "x".repeat(200_000);
+  const put = (i: number) => call("PUT", `/v1/kv/large${i % 3}`, apiKey, { value });
+  const results = await Promise.all(Array.from({ length: 300 }, (_, i) => put(i)));
+  const refused = results.filter((r) => r.status !== 200);
+  expect(refused.length).toBeGreaterThan(0);
+  expect(refused.length).toBeLessThan(300);
+  expect(new Set(refused.map((r) => r.json.error))).toEqual(new Set(["busy"]));
+  expect((await put(0)).status).toBe(200);
+}, 20_000);

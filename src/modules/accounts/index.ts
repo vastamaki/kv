@@ -7,7 +7,7 @@ import * as service from "./service";
 export const accounts = new Elysia({ prefix: "/v1", tags: ["Account"], detail: secured })
   .post("/register", () => service.register(), {
     detail: { summary: "Create an account and get its API key", operationId: "register", security: [] },
-    response: { 200: AccountModel.apiKey, ...errors(429, 503) },
+    response: { 200: AccountModel.apiKey, ...errors() },
   })
   // applies to the routes below only
   .use(authenticated)
@@ -15,13 +15,16 @@ export const accounts = new Elysia({ prefix: "/v1", tags: ["Account"], detail: s
     detail: { summary: "Usage and limits", operationId: "getAccount" },
     response: { 200: AccountModel.account, ...errors(401) },
   })
-  .post("/account/rotate-key", ({ keyHash }) => service.rotateApiKey(keyHash), {
+  .post("/account/rotate-key", ({ apiKey, headers }) => service.rotateApiKey(apiKey, headers["idempotency-key"]), {
     detail: {
       summary: "Replace the API key",
-      description: "The old key stops working at once.",
+      description:
+        "The old key stops working at once. Send a new random UUID as Idempotency-Key: if the response gets lost, " +
+        "the same request with the old key and the same UUID returns the new key again.",
       operationId: "rotateApiKey",
     },
-    response: { 200: AccountModel.apiKey, ...errors(401) },
+    headers: AccountModel.rotateHeaders,
+    response: { 200: AccountModel.apiKey, ...errors(400, 401) },
   })
   .delete(
     "/account",

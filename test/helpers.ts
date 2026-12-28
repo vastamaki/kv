@@ -2,11 +2,12 @@ import { expect } from "bun:test";
 import { app } from "../src/app";
 
 /** Calls the app in-process. */
-export async function call(method: string, path: string, apiKey?: string, body?: unknown) {
+export async function call(method: string, path: string, apiKey?: string, body?: unknown, headers = {}) {
   const response = await app.handle(
     new Request(`http://kv.test${path}`, {
       method,
       headers: {
+        ...headers,
         ...(apiKey && { authorization: `Bearer ${apiKey}` }),
         ...(body !== undefined && { "content-type": "application/json" }),
       },

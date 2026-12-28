@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { query } from "../../db";
 import { entries, MAX_BYTES_CHECK, MAX_KEYS_CHECK } from "../../db/schema";
+import { holding } from "../../lib/body-budget";
 import { ApiError, postgresError } from "../../lib/errors";
 import { accountOf, assertAccount, unauthorized } from "../accounts/service";
 import { type EntryModel, MAX_VALUE_BYTES } from "./model";
@@ -29,29 +30,39 @@ export async function getEntry(keyHash: string, key: string) {
     await assertAccount(keyHash);
     throw notFound();
   }
-  return { ...iso(row), value: JSON.parse(row.value) as unknown };
+  // The value is JSON already. Parsing it here would only cost memory.
+  const { value, ...rest } = iso(row);
+  return new Response(`${JSON.stringify(rest).slice(0, -1)},"value":${value}}`, {
+    headers: { "content-type": "application/json" },
+  });
 }
 
+/** `value` is JSON text, see parseEntry(). */
 export async function putEntry(keyHash: string, key: string, { value, ttlSeconds }: EntryModel["put"]) {
   // t.Any() accepts a missing property
   if (value === undefined) throw new ApiError(400, "invalid_request", "The body needs a value.");
-  const json = JSON.stringify(value);
-  if (Buffer.byteLength(json) > MAX_VALUE_BYTES) {
+  if (Buffer.byteLength(value) > MAX_VALUE_BYTES) {
     throw new ApiError(413, "value_too_large", "A value can be at most 256 KiB as JSON.");
   }
   const row = {
-    value: json,
+    value,
     updatedAt: sql`now()`,
     expiresAt: ttlSeconds === undefined ? null : sql`now() + make_interval(secs => ${ttlSeconds})`,
   };
-  try {
-    const [saved] = await query((db) =>
+  const save = () =>
+    query((db) =>
       db
         .insert(entries)
         .values({ ...row, accountId: accountOf(keyHash), key })
         .onConflictDoUpdate({ target: [entries.accountId, entries.key], set: row })
         .returning(meta),
     );
+  try {
+    const [saved] = await holding(value.length, save).catch(async (error) => {
+      // Expired entries count until they are swept, so make room and try again.
+      if (!isOverLimit(error) || !(await deleteExpiredOf(keyHash))) throw error;
+      return holding(value.length, save);
+    });
     if (!saved) throw new Error("upsert returned no entry");
     return iso(saved);
   } catch (error) {
@@ -66,6 +77,20 @@ export async function putEntry(keyHash: string, key: string, { value, ttlSeconds
     }
     throw error;
   }
+}
+
+const isOverLimit = (error: unknown) =>
+  [MAX_BYTES_CHECK, MAX_KEYS_CHECK].includes(postgresError(error)?.constraint ?? "");
+
+/** Whether the account had any. */
+async function deleteExpiredOf(keyHash: string) {
+  const [first] = await query((db) =>
+    db
+      .delete(entries)
+      .where(and(ownedBy(keyHash), lt(entries.expiresAt, sql`now()`)))
+      .returning({ key: entries.key }),
+  );
+  return first !== undefined;
 }
 
 export async function deleteEntry(keyHash: string, key: string) {
@@ -126,4 +151,11 @@ export async function sweepExpired(batch = 1000) {
     }),
   );
   return deleted.length;
+}
+
+/** Sweeps until nothing is left. */
+export async function sweepAll(batch = 1000) {
+  let total = 0;
+  for (let n = batch; n === batch; total += n) n = await sweepExpired(batch);
+  return total;
 }
