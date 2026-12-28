@@ -1,0 +1,26 @@
+{
+  "name": "kv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "build": "bun build src/index.ts --target=bun --sourcemap=linked --outdir=dist",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@elysiajs/openapi": "1.4.17",
+    "@sinclair/typebox": "0.34.52",
+    "drizzle-orm": "1.0.0-rc.6",
+    "elysia": "1.4.34"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/bun": "^1.5.0",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "^7.1.2"
+  }
+}

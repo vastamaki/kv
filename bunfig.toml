@@ -1,0 +1,3 @@
+[test]
+# uses its own database (kv_test), never the dev one
+preload = ["./test/setup.ts"]

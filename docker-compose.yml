@@ -1,0 +1,9 @@
+# Postgres for development and tests. The tests create their own database.
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: kv
+      POSTGRES_PASSWORD: kv
+      POSTGRES_DB: kv
+    ports: ["127.0.0.1:5439:5432"]
