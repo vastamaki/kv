@@ -44,8 +44,7 @@ bun run dev
 
 |                |                                              |
 | -------------- | -------------------------------------------- |
-| `src/routes`   | Endpoints and their schemas                  |
-| `src/services` | What they do, including all queries          |
+| `src/modules` | One folder per feature: endpoints (`index.ts`), schemas (`model.ts`), logic and queries (`service.ts`) |
 | `src/plugins`  | API key check, error responses, OpenAPI docs |
 | `src/db`       | Schema, connection pool, migrations          |
 

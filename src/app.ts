@@ -1,14 +1,14 @@
 import { Elysia } from "elysia";
+import { accounts } from "./modules/accounts";
+import { entries } from "./modules/entries";
+import { MAX_VALUE_BYTES } from "./modules/entries/model";
 import { docs } from "./plugins/docs";
 import { errorHandler } from "./plugins/errors";
-import { accountRoutes, registerRoutes } from "./routes/accounts";
-import { entryRoutes, MAX_BODY_BYTES } from "./routes/entries";
 
-export const app = new Elysia({ serve: { maxRequestBodySize: MAX_BODY_BYTES } })
+export const app = new Elysia({ serve: { maxRequestBodySize: 2 * MAX_VALUE_BYTES } })
   .use(errorHandler)
   .use(docs)
   .get("/", ({ redirect }) => redirect("/openapi"), { detail: { hide: true } })
   .get("/healthz", () => "ok", { detail: { hide: true } })
-  .use(registerRoutes)
-  .use(accountRoutes)
-  .use(entryRoutes);
+  .use(accounts)
+  .use(entries);

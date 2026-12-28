@@ -1,9 +1,9 @@
 import { count, eq, sql } from "drizzle-orm";
-import { query } from "../db";
-import { accounts } from "../db/schema";
-import { env } from "../env";
-import { hashApiKey, newApiKey } from "../lib/api-key";
-import { ApiError } from "../lib/errors";
+import { query } from "../../db";
+import { accounts } from "../../db/schema";
+import { env } from "../../env";
+import { hashApiKey, newApiKey } from "../../lib/api-key";
+import { ApiError } from "../../lib/errors";
 
 export const unauthorized = () => new ApiError(401, "unauthorized", "Unknown API key.");
 

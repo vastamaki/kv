@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { query } from "../src/db";
 import { accounts, entries } from "../src/db/schema";
 import { hashApiKey } from "../src/lib/api-key";
-import { sweepExpired } from "../src/services/entries";
+import { sweepExpired } from "../src/modules/entries/service";
 import { call, register, usage } from "./helpers";
 
 const setLimits = (apiKey: string, limits: { maxBytes?: number; maxKeys?: number }) =>

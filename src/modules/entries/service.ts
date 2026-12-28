@@ -1,8 +1,9 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { query } from "../db";
-import { entries, MAX_BYTES_CHECK, MAX_KEYS_CHECK } from "../db/schema";
-import { ApiError, postgresError } from "../lib/errors";
-import { accountOf, assertAccount, unauthorized } from "./accounts";
+import { query } from "../../db";
+import { entries, MAX_BYTES_CHECK, MAX_KEYS_CHECK } from "../../db/schema";
+import { ApiError, postgresError } from "../../lib/errors";
+import { accountOf, assertAccount, unauthorized } from "../accounts/service";
+import { type EntryModel, MAX_VALUE_BYTES } from "./model";
 
 const notFound = () => new ApiError(404, "not_found", "No such key.");
 
@@ -31,9 +32,15 @@ export async function getEntry(keyHash: string, key: string) {
   return { ...iso(row), value: JSON.parse(row.value) as unknown };
 }
 
-export async function putEntry(keyHash: string, key: string, value: unknown, ttlSeconds?: number) {
+export async function putEntry(keyHash: string, key: string, { value, ttlSeconds }: EntryModel["put"]) {
+  // t.Any() accepts a missing property
+  if (value === undefined) throw new ApiError(400, "invalid_request", "The body needs a value.");
+  const json = JSON.stringify(value);
+  if (Buffer.byteLength(json) > MAX_VALUE_BYTES) {
+    throw new ApiError(413, "value_too_large", "A value can be at most 256 KiB as JSON.");
+  }
   const row = {
-    value: JSON.stringify(value),
+    value: json,
     updatedAt: sql`now()`,
     expiresAt: ttlSeconds === undefined ? null : sql`now() + make_interval(secs => ${ttlSeconds})`,
   };
@@ -74,8 +81,7 @@ export async function deleteEntry(keyHash: string, key: string) {
   }
 }
 
-export async function listEntries(keyHash: string, options: { prefix?: string; cursor?: string; limit: number }) {
-  const { prefix, cursor, limit } = options;
+export async function listEntries(keyHash: string, { prefix, cursor, limit = 100 }: EntryModel["list"]) {
   // Keys are ASCII, so everything with the prefix sorts below prefix + DEL.
   const range = prefix ? and(gte(entries.key, prefix), lt(entries.key, `${prefix}\x7f`)) : undefined;
   const rows = await query((db) =>
