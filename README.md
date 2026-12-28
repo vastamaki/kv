@@ -42,11 +42,11 @@ docker compose up -d --wait
 bun run dev
 ```
 
-|                |                                              |
-| -------------- | -------------------------------------------- |
+|               |                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
 | `src/modules` | One folder per feature: endpoints (`index.ts`), schemas (`model.ts`), logic and queries (`service.ts`) |
-| `src/plugins`  | API key check, error responses, OpenAPI docs |
-| `src/db`       | Schema, connection pool, migrations          |
+| `src/plugins` | API key check, error responses, OpenAPI docs                                                           |
+| `src/db`      | Schema, connection pool, migrations                                                                    |
 
 `bun test` runs against the same Postgres, in its own database. After changing
 `src/db/schema.ts`, run `bun run db:generate`. The server applies migrations when
